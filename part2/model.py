@@ -122,24 +122,44 @@ class CausalSelfAttention(nn.Module):
         """
         B, T, C = x.size()
         ### Your code here (~8-15 lines) ###
-        raise NotImplementedError("Implement the forward method in CausalSelfAttention in model.py")
-        # Step 1: Calculate query, key, values for all heads
-        # (B, nh, T, hs)
-      
-        # Step 2: Compute attention scores
-        # Self-attend: (B, nh, T, hs) x (B, nh, hs, T) -> (B, nh, T, T)
-
-        # Step 3: Masking out the future tokens (causal) and softmax
-
-        # Step 4: Compute the attention output
-        # (B, nh, T, T) x (B, nh, T, hs) -> (B, nh, T, hs)
-
-        # Step 5: re-assemble all head outputs side by side
-        # (B, T, nh, hs) -> (B, T, C)
-
-        # Step 6: output projection + dropout
+        head_size = C // self.n_head
+        
+        # Step 1: Create queries, keys, values
+        q = self.query(x)
+        k = self.key(x)
+        v = self.value(x)
+        
+        # Step 2: Reshape into multiple heads
+        q = q.view(B, T, self.n_head, head_size).transpose(1, 2)
+        k = k.view(B, T, self.n_head, head_size).transpose(1, 2)
+        v = v.view(B, T, self.n_head, head_size).transpose(1, 2)
+        
+        # Step 3: Compute attention scores
+        scores = torch.matmul(q, k.transpose(-2, -1))
+        scores = scores / math.sqrt(head_size)
+        
+        # Step 4: Apply causal mask
+        scores = scores.masked_fill(self.mask[:, :, :T, :T] == 0, float('-inf'))
+        
+        # Step 5: Softmax
+        att = torch.softmax(scores, dim=-1)
+        
+        # Step 6: Weighted sum of values
+        y = torch.matmul(att, v)
+        
+        # Step 7: Reassemble heads
+        y = y.transpose(1, 2).contiguous().view(B, T, C)
+        
+        # Step 8: Output projection + dropout
+        y = self.proj(y)
+        y = self.resid_drop(y)
+        
+        # Step 9: Return
+        if output_attentions:
+            return GPTAttentionOutput(output=y, attentions=att)
+        else:
+            return GPTAttentionOutput(output=y, attentions=None)
         ### End of your code ###
-        return GPTAttentionOutput(output=y, attentions=attention)
 
 
 class Block(nn.Module):
